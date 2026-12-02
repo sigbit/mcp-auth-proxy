@@ -133,9 +133,7 @@ func (p *ProxyRouter) handleProxy(c *gin.Context) {
 		c.Request.Header.Del(headerName)
 	}
 	for key, values := range p.proxyHeaders {
-		if strings.EqualFold(key, "Authorization") {
-			c.Request.Header.Del("Authorization")
-		}
+		c.Request.Header.Del(key)
 		for _, value := range values {
 			c.Request.Header.Add(key, value)
 		}
