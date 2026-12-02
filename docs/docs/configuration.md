@@ -161,11 +161,14 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048
 
 ### Server Options
 
-| Option         | Environment Variable | Default  | Description                  |
-| -------------- | -------------------- | -------- | ---------------------------- |
-| `--listen`     | `LISTEN`             | `:80`    | Address to listen on         |
-| `--tls-listen` | `TLS_LISTEN`         | `:443`   | Address to listen on for TLS |
-| `--data-path`  | `DATA_PATH`          | `./data` | Path to the data directory   |
+| Option            | Environment Variable | Default  | Description                                                         |
+| ----------------- | -------------------- | -------- | ------------------------------------------------------------------- |
+| `--listen`        | `LISTEN`             | `:80`    | Address to listen on                                                |
+| `--tls-listen`    | `TLS_LISTEN`         | `:443`   | Address to listen on for TLS                                        |
+| `--data-path`     | `DATA_PATH`          | `./data` | Path to the data directory                                          |
+| `--log-client-ip` | `LOG_CLIENT_IP`      | `true`   | Include the client IP address (`ip` field) in request logs          |
+
+Set `--log-client-ip=false` (or `LOG_CLIENT_IP=false`) to keep client IP addresses out of the request logs, for example when they are treated as personal data.
 
 ### Repository Options
 

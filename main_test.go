@@ -454,6 +454,7 @@ func TestNewRootCommandConsentText(t *testing.T) {
 				headerMappingBase string,
 				consentTitle string,
 				consentDescription string,
+				logClientIP bool,
 			) error {
 				gotTitle = consentTitle
 				gotDescription = consentDescription
@@ -523,6 +524,7 @@ func TestNewRootCommand_HTTPStreamingOnlyFlag(t *testing.T) {
 		headerMappingBase string,
 		consentTitle string,
 		consentDescription string,
+		logClientIP bool,
 	) error {
 		streamingOnly = httpStreamingOnly
 		receivedTargets = proxyTarget
@@ -594,6 +596,7 @@ func TestNewRootCommand_HTTPStreamingOnlyFromEnv(t *testing.T) {
 		headerMappingBase string,
 		consentTitle string,
 		consentDescription string,
+		logClientIP bool,
 	) error {
 		streamingOnly = httpStreamingOnly
 		return nil
@@ -661,6 +664,7 @@ func TestNewRootCommand_ForwardAuthorizationFlag(t *testing.T) {
 		headerMappingBase string,
 		consentTitle string,
 		consentDescription string,
+		logClientIP bool,
 	) error {
 		forwardAuthorization = forwardAuthorizationHeader
 		return nil
@@ -728,6 +732,7 @@ func TestNewRootCommand_ForwardAuthorizationFromEnv(t *testing.T) {
 		headerMappingBase string,
 		consentTitle string,
 		consentDescription string,
+		logClientIP bool,
 	) error {
 		forwardAuthorization = forwardAuthorizationHeader
 		return nil
@@ -786,6 +791,88 @@ func TestRefreshTokenGracePeriodConfiguration(t *testing.T) {
 			}
 			if repository.RefreshTokenGracePeriod != tt.want {
 				t.Fatalf("got %s, want %s", repository.RefreshTokenGracePeriod, tt.want)
+			}
+		})
+	}
+}
+
+func TestNewRootCommand_LogClientIP(t *testing.T) {
+	cases := []struct {
+		name string
+		env  string
+		args []string
+		want bool
+	}{
+		{name: "default", args: []string{"http://backend"}, want: true},
+		{name: "flag false", args: []string{"--log-client-ip=false", "http://backend"}, want: false},
+		{name: "env false", env: "false", args: []string{"http://backend"}, want: false},
+		{name: "flag overrides env", env: "false", args: []string{"--log-client-ip=true", "http://backend"}, want: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LOG_CLIENT_IP", tc.env)
+
+			var got bool
+			runner := proxyRunnerFunc(func(listen string,
+				tlsListen string,
+				autoTLS bool,
+				tlsHost string,
+				tlsDirectoryURL string,
+				tlsAcceptTOS bool,
+				tlsCertFile string,
+				tlsKeyFile string,
+				dataPath string,
+				repositoryBackend string,
+				repositoryDSN string,
+				externalURL string,
+				googleClientID string,
+				googleClientSecret string,
+				googleAllowedUsers []string,
+				googleAllowedWorkspaces []string,
+				githubURL string,
+				githubAPIURL string,
+				githubClientID string,
+				githubClientSecret string,
+				githubAllowedUsers []string,
+				githubAllowedOrgs []string,
+				oidcConfigurationURL string,
+				oidcClientID string,
+				oidcClientSecret string,
+				oidcScopes []string,
+				oidcUserIDField string,
+				oidcProviderName string,
+				oidcAllowedUsers []string,
+				oidcAllowedUsersGlob []string,
+				oidcAllowedAttributes map[string][]string,
+				oidcAllowedAttributesGlob map[string][]string,
+				oidcPrompt string,
+				noProviderAutoSelect bool,
+				password string,
+				passwordHash string,
+				trustedProxy []string,
+				proxyHeaders []string,
+				proxyBearerToken string,
+				forwardAuthorizationHeader bool,
+				proxyTarget []string,
+				httpStreamingOnly bool,
+				headerMapping map[string]string,
+				headerMappingBase string,
+				consentTitle string,
+				consentDescription string,
+				logClientIP bool,
+			) error {
+				got = logClientIP
+				return nil
+			})
+
+			cmd := newRootCommand(runner)
+			cmd.SetArgs(tc.args)
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("logClientIP = %v, want %v", got, tc.want)
 			}
 		})
 	}
