@@ -48,7 +48,7 @@ func TestRun_NormalizesExternalURLTrailingSlash(t *testing.T) {
 				"", "", "", "", nil, nil,
 				"", "", "", nil, "", "", nil, nil, nil, nil, "",
 				false, "", "", nil, nil, "", false,
-				[]string{"http://example.com"}, false, nil, "/userinfo", "", "",
+				[]string{"http://example.com"}, false, nil, "/userinfo", "", "", true,
 			)
 
 			if tt.wantErr {
@@ -122,6 +122,7 @@ func TestRun_PassesHTTPStreamingOnlyToProxyRouter(t *testing.T) {
 		nil,
 		"/userinfo",
 		"", "",
+		true,
 	)
 
 	require.Error(t, err)
