@@ -562,6 +562,50 @@ func TestProxyRouter_HeaderMappingStripsClientHeaders(t *testing.T) {
 	}
 }
 
+func TestProxyRouter_ProxyHeadersStripsClientHeaders(t *testing.T) {
+	privateKey, publicKey, err := generateRSAKeyPair()
+	require.NoError(t, err)
+
+	receivedHeaders := http.Header{}
+	proxyHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for k, v := range r.Header {
+			receivedHeaders[k] = v
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+
+	proxyHeaders := http.Header{
+		"X-Auth-User": {"admin"},
+		"X-Auth-Role": {"reader", "writer"},
+	}
+	proxyRouter, err := NewProxyRouter("https://example.com", proxyHandler, publicKey, proxyHeaders, false, false, nil, "/userinfo")
+	require.NoError(t, err)
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	proxyRouter.SetupRoutes(router)
+
+	token, err := createJWT(privateKey, jwt.MapClaims{
+		"sub": "test-user",
+		"exp": time.Now().Add(time.Hour).Unix(),
+		"iat": time.Now().Unix(),
+	})
+	require.NoError(t, err)
+
+	req, err := http.NewRequest("GET", "/test", nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Auth-User", "attacker")
+	req.Header.Add("X-Auth-Role", "superadmin")
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, []string{"admin"}, receivedHeaders["X-Auth-User"])
+	assert.Equal(t, []string{"reader", "writer"}, receivedHeaders["X-Auth-Role"])
+}
+
 func TestProxyRouter_ProtectedResourceTrailingSlash(t *testing.T) {
 	_, publicKey, err := generateRSAKeyPair()
 	require.NoError(t, err)
