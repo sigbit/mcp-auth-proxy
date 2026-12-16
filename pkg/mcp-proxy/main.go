@@ -272,6 +272,7 @@ func Run(
 			oidcAllowedAttributes,
 			oidcAllowedAttributesGlob,
 			oidcPrompt,
+			secret,
 		)
 		if err != nil {
 			return fmt.Errorf("failed to create OIDC provider: %w", err)

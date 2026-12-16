@@ -2,13 +2,15 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
-	"sync"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gobwas/glob"
@@ -31,20 +33,20 @@ type oidcProvider struct {
 	// "select_account", "none". Useful for IdPs (e.g. Entra ID) where silent
 	// SSO would otherwise hide whether MFA was challenged.
 	promptValue string
-	// pkceVerifiers maps the OAuth `state` to its PKCE code_verifier. The
-	// verifier is generated in AuthCodeURL, sent as a code_challenge to the
-	// upstream IdP, and consumed in Exchange to fulfill the PKCE flow.
-	// Required for OAuth 2.1-compliant IdPs (e.g. Duo SSO) that reject
-	// authorization requests without code_challenge.
-	pkceVerifiers sync.Map
+	// pkceSecret keys the per-flow PKCE code_verifier derivation. It must be
+	// the proxy's own secret (shared by replicas), never one the IdP knows.
+	pkceSecret []byte
 }
 
 func NewOIDCProvider(
 	configurationURL string, scopes []string, userIDField string,
 	providerName, externalURL, clientID, clientSecret string, allowedUsers []string, allowedUsersGlob []string,
 	allowedAttributes map[string][]string, allowedAttributesGlob map[string][]string,
-	promptValue string,
+	promptValue string, pkceSecret []byte,
 ) (Provider, error) {
+	if len(pkceSecret) == 0 {
+		return nil, errors.New("OIDC PKCE secret must not be empty")
+	}
 	resp, err := http.Get(configurationURL)
 	if err != nil {
 		return nil, err
@@ -111,6 +113,7 @@ func NewOIDCProvider(
 		allowedAttributes:     allowedAttributes,
 		allowedAttributesGlob: compiledAttributeGlobs,
 		promptValue:           promptValue,
+		pkceSecret:            pkceSecret,
 	}, nil
 }
 
@@ -130,10 +133,18 @@ func (p *oidcProvider) AuthURL() string {
 	return OIDCAuthEndpoint
 }
 
+// pkceVerifier derives a flow's RFC 7636 code_verifier (43 chars) as
+// HMAC-SHA256(secret, state). The state is random per flow and the secret never
+// leaves the proxy, so the verifier is unpredictable to anyone who sees the
+// redirect, while any replica can recompute it and a restart loses nothing.
+func (p *oidcProvider) pkceVerifier(state string) string {
+	m := hmac.New(sha256.New, p.pkceSecret)
+	m.Write([]byte("oidc-pkce-verifier:" + state))
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
 func (p *oidcProvider) AuthCodeURL(state string) (string, error) {
-	verifier := oauth2.GenerateVerifier()
-	p.pkceVerifiers.Store(state, verifier)
-	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier)}
+	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(p.pkceVerifier(state))}
 	if p.promptValue != "" {
 		opts = append(opts, oauth2.SetAuthURLParam("prompt", p.promptValue))
 	}
@@ -146,11 +157,7 @@ func (p *oidcProvider) Exchange(c *gin.Context, state string) (*oauth2.Token, er
 		return nil, errors.New("invalid OAuth state")
 	}
 	code := c.Query("code")
-	var opts []oauth2.AuthCodeOption
-	if v, ok := p.pkceVerifiers.LoadAndDelete(state); ok {
-		opts = append(opts, oauth2.VerifierOption(v.(string)))
-	}
-	token, err := p.oauth2.Exchange(c, code, opts...)
+	token, err := p.oauth2.Exchange(c, code, oauth2.VerifierOption(p.pkceVerifier(state)))
 	if err != nil {
 		return nil, err
 	}
