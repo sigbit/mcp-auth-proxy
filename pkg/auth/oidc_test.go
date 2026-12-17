@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -49,6 +51,7 @@ func setupOIDCTest(allowedUsers []string, userIDField string) (Provider, gin.IRo
 		nil,
 		nil,
 		"",
+		[]byte("test-secret"),
 	)
 	if err != nil {
 		panic(err)
@@ -190,6 +193,7 @@ func TestOIDCProviderErrors(t *testing.T) {
 			nil,
 			nil,
 			"",
+			[]byte("test-secret"),
 		)
 		require.Error(t, err)
 	})
@@ -215,6 +219,7 @@ func TestOIDCProviderErrors(t *testing.T) {
 			nil,
 			nil,
 			"",
+			[]byte("test-secret"),
 		)
 		require.Error(t, err)
 	})
@@ -240,6 +245,7 @@ func TestOIDCProviderErrors(t *testing.T) {
 			nil,
 			nil,
 			"",
+			[]byte("test-secret"),
 		)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "502 Bad Gateway")
@@ -313,6 +319,7 @@ func TestOIDCProviderGlobPatterns(t *testing.T) {
 		nil,
 		nil,
 		"",
+		[]byte("test-secret"),
 	)
 	require.NoError(t, err)
 
@@ -465,6 +472,7 @@ func TestOIDCProviderAttributeMatching(t *testing.T) {
 				tc.allowedAttributes,
 				tc.allowedAttributesGlob,
 				"",
+				[]byte("test-secret"),
 			)
 			require.NoError(t, err)
 
@@ -486,4 +494,33 @@ func TestOIDCProviderAttributeMatching(t *testing.T) {
 			require.Equal(t, tc.expected, authorized, "Expected %v for test case %s", tc.expected, tc.name)
 		})
 	}
+}
+
+func TestOIDCPKCEVerifier(t *testing.T) {
+	p, _, _, ts := setupOIDCTest(nil, "")
+	defer ts.Close()
+	op := p.(*oidcProvider)
+
+	v := op.pkceVerifier("state-a")
+	require.Regexp(t, `^[A-Za-z0-9_-]{43}$`, v) // RFC 7636 unreserved, minimum length
+	require.Equal(t, v, op.pkceVerifier("state-a"), "any replica must derive the same verifier")
+	require.NotEqual(t, v, op.pkceVerifier("state-b"))
+
+	// A login started on one replica must be completable on another: the
+	// verifier B derives must match the challenge A sent to the IdP.
+	pa, _, _, tsa := setupOIDCTest(nil, "")
+	defer tsa.Close()
+	authURL, err := pa.AuthCodeURL("state-a")
+	require.NoError(t, err)
+	u, err := url.Parse(authURL)
+	require.NoError(t, err)
+	sum := sha256.Sum256([]byte(op.pkceVerifier("state-a")))
+	require.Equal(t, base64.RawURLEncoding.EncodeToString(sum[:]), u.Query().Get("code_challenge"))
+
+	other := *op
+	other.pkceSecret = []byte("another-secret")
+	require.NotEqual(t, v, other.pkceVerifier("state-a"), "verifier must depend on the secret")
+
+	_, err = NewOIDCProvider(ts.URL+"/.well-known/openid_configuration", nil, "/sub", "x", TestOIDCExternalURL, "id", "secret", nil, nil, nil, nil, "", nil)
+	require.Error(t, err, "empty PKCE secret must be rejected")
 }
