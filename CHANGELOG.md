@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.11.2](https://github.com/sigbit/mcp-auth-proxy/compare/v2.11.1...v2.11.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **oidc:** derive PKCE verifier from state so multi-replica logins work ([#227](https://github.com/sigbit/mcp-auth-proxy/issues/227)) ([adbab39](https://github.com/sigbit/mcp-auth-proxy/commit/adbab39eb824bca4ba6489c1d50960335cb0b758))
+
 ## [2.11.1](https://github.com/sigbit/mcp-auth-proxy/compare/v2.11.0...v2.11.1) (2026-12-02)
 
 
