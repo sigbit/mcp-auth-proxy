@@ -160,6 +160,7 @@ type proxyRunnerFunc func(
 	oidcAllowedAttributes map[string][]string,
 	oidcAllowedAttributesGlob map[string][]string,
 	oidcPrompt string,
+	oidcAllowUnverifiedEmail bool,
 	noProviderAutoSelect bool,
 	password string,
 	passwordHash string,
@@ -216,6 +217,7 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 	var oidcAllowedAttributes string
 	var oidcAllowedAttributesGlob string
 	var oidcPrompt string
+	var oidcAllowUnverifiedEmail bool
 	var noProviderAutoSelect bool
 	var password string
 	var passwordHash string
@@ -298,6 +300,7 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 				oidcAllowedAttributesMap,
 				oidcAllowedAttributesGlobMap,
 				oidcPrompt,
+				oidcAllowUnverifiedEmail,
 				noProviderAutoSelect,
 				password,
 				passwordHash,
@@ -357,6 +360,7 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 	rootCmd.Flags().StringVar(&oidcAllowedAttributes, "oidc-allowed-attributes", getEnvWithDefault("OIDC_ALLOWED_ATTRIBUTES", ""), "Comma-separated list of allowed attribute key=value pairs (e.g., /groups=admin,/roles=editor). Keys are JSON pointers.")
 	rootCmd.Flags().StringVar(&oidcAllowedAttributesGlob, "oidc-allowed-attributes-glob", getEnvWithDefault("OIDC_ALLOWED_ATTRIBUTES_GLOB", ""), "Comma-separated list of attribute key=pattern pairs for glob matching (e.g., /groups=*-admins,/email=*@example.com). Keys are JSON pointers.")
 	rootCmd.Flags().StringVar(&oidcPrompt, "oidc-prompt", getEnvWithDefault("OIDC_PROMPT", ""), "Value to send as the OIDC `prompt` parameter on /authorize (e.g. `login` to force re-authentication, `consent` to force consent, `select_account`, `none`). Empty disables.")
+	rootCmd.Flags().BoolVar(&oidcAllowUnverifiedEmail, "oidc-allow-unverified-email", getEnvBoolWithDefault("OIDC_ALLOW_UNVERIFIED_EMAIL", false), "Match OIDC allowlists against the email claim even when userinfo does not report email_verified=true. For providers that do not send the claim.")
 
 	// Password authentication
 	rootCmd.Flags().BoolVar(&noProviderAutoSelect, "no-provider-auto-select", getEnvBoolWithDefault("NO_PROVIDER_AUTO_SELECT", false), "Disable auto-redirect when only one OAuth/OIDC provider is configured and no password is set")

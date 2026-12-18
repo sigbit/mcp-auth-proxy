@@ -80,8 +80,11 @@ If using GitHub Enterprise Server or Cloud, set `--github-url` to the instance U
 | `--oidc-provider-name`           | `OIDC_PROVIDER_NAME`           | `OIDC`                 | Display name for OIDC provider                                                    |
 | `--oidc-scopes`                  | `OIDC_SCOPES`                  | `openid,profile,email` | Comma-separated list of OIDC scopes                                               |
 | `--oidc-user-id-field`           | `OIDC_USER_ID_FIELD`           | `/email`               | JSON pointer to user ID field in userinfo endpoint response                       |
+| `--oidc-allow-unverified-email`  | `OIDC_ALLOW_UNVERIFIED_EMAIL`  | `false`                | Match allowlists against the email claim without `email_verified=true`           |
 
 ##### OIDC User Matching
+
+Matches against the `/email` claim, whether it is the user ID field or an allowlist attribute, count only when userinfo reports `email_verified=true`. Providers that do not send the claim need `--oidc-allow-unverified-email`. Other attributes and setups without an allowlist are unaffected.
 
 You can use both exact matching and glob patterns for OIDC user authorization:
 
