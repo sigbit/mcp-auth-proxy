@@ -72,6 +72,7 @@ func Run(
 	oidcAllowedAttributes map[string][]string,
 	oidcAllowedAttributesGlob map[string][]string,
 	oidcPrompt string,
+	oidcAllowUnverifiedEmail bool,
 	noProviderAutoSelect bool,
 	password string,
 	passwordHash string,
@@ -272,6 +273,7 @@ func Run(
 			oidcAllowedAttributes,
 			oidcAllowedAttributesGlob,
 			oidcPrompt,
+			oidcAllowUnverifiedEmail,
 			secret,
 		)
 		if err != nil {

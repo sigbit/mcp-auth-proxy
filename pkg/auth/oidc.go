@@ -32,7 +32,8 @@ type oidcProvider struct {
 	// show a login screen even when a valid SSO session exists), "consent",
 	// "select_account", "none". Useful for IdPs (e.g. Entra ID) where silent
 	// SSO would otherwise hide whether MFA was challenged.
-	promptValue string
+	promptValue          string
+	allowUnverifiedEmail bool
 	// pkceSecret keys the per-flow PKCE code_verifier derivation. It must be
 	// the proxy's own secret (shared by replicas), never one the IdP knows.
 	pkceSecret []byte
@@ -42,7 +43,7 @@ func NewOIDCProvider(
 	configurationURL string, scopes []string, userIDField string,
 	providerName, externalURL, clientID, clientSecret string, allowedUsers []string, allowedUsersGlob []string,
 	allowedAttributes map[string][]string, allowedAttributesGlob map[string][]string,
-	promptValue string, pkceSecret []byte,
+	promptValue string, allowUnverifiedEmail bool, pkceSecret []byte,
 ) (Provider, error) {
 	if len(pkceSecret) == 0 {
 		return nil, errors.New("OIDC PKCE secret must not be empty")
@@ -113,6 +114,7 @@ func NewOIDCProvider(
 		allowedAttributes:     allowedAttributes,
 		allowedAttributesGlob: compiledAttributeGlobs,
 		promptValue:           promptValue,
+		allowUnverifiedEmail:  allowUnverifiedEmail,
 		pkceSecret:            pkceSecret,
 	}, nil
 }
@@ -196,20 +198,24 @@ func (p *oidcProvider) Authorization(ctx context.Context, token *oauth2.Token) (
 		return true, userID, userInfoMap, nil
 	}
 
-	// Check exact user matches first
-	if slices.Contains(p.allowedUsers, userID) {
-		return true, userID, userInfoMap, nil
-	}
+	emailUsable := p.allowUnverifiedEmail || emailVerified(userInfoMap)
 
-	// Check user glob patterns
-	for _, g := range p.allowedUsersGlob {
-		if g.Match(userID) {
+	if p.userIDField != "/email" || emailUsable {
+		if slices.Contains(p.allowedUsers, userID) {
 			return true, userID, userInfoMap, nil
+		}
+		for _, g := range p.allowedUsersGlob {
+			if g.Match(userID) {
+				return true, userID, userInfoMap, nil
+			}
 		}
 	}
 
 	// Check exact attribute matches
 	for key, allowedValues := range p.allowedAttributes {
+		if key == "/email" && !emailUsable {
+			continue
+		}
 		attrValue, err := jsonpointer.Get(obj, key)
 		if err != nil {
 			continue // Attribute not found, skip
@@ -221,6 +227,9 @@ func (p *oidcProvider) Authorization(ctx context.Context, token *oauth2.Token) (
 
 	// Check attribute glob patterns
 	for key, globs := range p.allowedAttributesGlob {
+		if key == "/email" && !emailUsable {
+			continue
+		}
 		attrValue, err := jsonpointer.Get(obj, key)
 		if err != nil {
 			continue // Attribute not found, skip
@@ -271,6 +280,16 @@ func matchAttributeGlob(attrValue any, globs []glob.Glob) bool {
 				}
 			}
 		}
+	}
+	return false
+}
+
+func emailVerified(userInfo map[string]any) bool {
+	switch v := userInfo["email_verified"].(type) {
+	case bool:
+		return v
+	case string:
+		return v == "true"
 	}
 	return false
 }

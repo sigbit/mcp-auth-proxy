@@ -46,7 +46,7 @@ func TestRun_NormalizesExternalURLTrailingSlash(t *testing.T) {
 				tt.input,
 				"", "", nil, nil,
 				"", "", "", "", nil, nil,
-				"", "", "", nil, "", "", nil, nil, nil, nil, "",
+				"", "", "", nil, "", "", nil, nil, nil, nil, "", false,
 				false, "", "", nil, nil, "", false,
 				[]string{"http://example.com"}, false, nil, "/userinfo", "", "",
 			)
@@ -110,6 +110,7 @@ func TestRun_PassesHTTPStreamingOnlyToProxyRouter(t *testing.T) {
 		nil,
 		nil,
 		"",
+		false,
 		false,
 		"",
 		"",

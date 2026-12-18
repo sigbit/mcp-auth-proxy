@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gobwas/glob"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 )
@@ -51,6 +52,7 @@ func setupOIDCTest(allowedUsers []string, userIDField string) (Provider, gin.IRo
 		nil,
 		nil,
 		"",
+		false,
 		[]byte("test-secret"),
 	)
 	if err != nil {
@@ -149,7 +151,7 @@ func TestOIDCProviderAuthorization(t *testing.T) {
 			name:         "custom user ID field",
 			allowedUsers: []string{"test@example.com"},
 			userIDField:  "/email",
-			userResp:     `{"sub": "user1", "email": "test@example.com", "name": "Test User"}`,
+			userResp:     `{"sub": "user1", "email": "test@example.com", "email_verified": true, "name": "Test User"}`,
 			expect:       true,
 		},
 		{
@@ -193,6 +195,7 @@ func TestOIDCProviderErrors(t *testing.T) {
 			nil,
 			nil,
 			"",
+			false,
 			[]byte("test-secret"),
 		)
 		require.Error(t, err)
@@ -219,6 +222,7 @@ func TestOIDCProviderErrors(t *testing.T) {
 			nil,
 			nil,
 			"",
+			false,
 			[]byte("test-secret"),
 		)
 		require.Error(t, err)
@@ -245,6 +249,7 @@ func TestOIDCProviderErrors(t *testing.T) {
 			nil,
 			nil,
 			"",
+			false,
 			[]byte("test-secret"),
 		)
 		require.Error(t, err)
@@ -319,6 +324,7 @@ func TestOIDCProviderGlobPatterns(t *testing.T) {
 		nil,
 		nil,
 		"",
+		false,
 		[]byte("test-secret"),
 	)
 	require.NoError(t, err)
@@ -343,7 +349,7 @@ func TestOIDCProviderGlobPatterns(t *testing.T) {
 			userServer := gin.New()
 			userServer.GET("/userinfo", func(c *gin.Context) {
 				c.JSON(200, map[string]interface{}{
-					"email": tc.email,
+					"email": tc.email, "email_verified": true,
 				})
 			})
 			tsUser := httptest.NewServer(userServer)
@@ -472,6 +478,7 @@ func TestOIDCProviderAttributeMatching(t *testing.T) {
 				tc.allowedAttributes,
 				tc.allowedAttributesGlob,
 				"",
+				false,
 				[]byte("test-secret"),
 			)
 			require.NoError(t, err)
@@ -521,6 +528,94 @@ func TestOIDCPKCEVerifier(t *testing.T) {
 	other.pkceSecret = []byte("another-secret")
 	require.NotEqual(t, v, other.pkceVerifier("state-a"), "verifier must depend on the secret")
 
-	_, err = NewOIDCProvider(ts.URL+"/.well-known/openid_configuration", nil, "/sub", "x", TestOIDCExternalURL, "id", "secret", nil, nil, nil, nil, "", nil)
+	_, err = NewOIDCProvider(ts.URL+"/.well-known/openid_configuration", nil, "/sub", "x", TestOIDCExternalURL, "id", "secret", nil, nil, nil, nil, "", false, nil)
 	require.Error(t, err, "empty PKCE secret must be rejected")
+}
+
+func TestOIDCEmailVerified(t *testing.T) {
+	tc := []struct {
+		name      string
+		configure func(*oidcProvider)
+		userResp  string
+		expect    bool
+	}{
+		{
+			name:      "verified email matches user glob",
+			configure: func(p *oidcProvider) { p.allowedUsersGlob = []glob.Glob{glob.MustCompile("*@example.com")} },
+			userResp:  `{"sub":"1","email":"user@example.com","email_verified":true}`,
+			expect:    true,
+		},
+		{
+			name:      "unverified email does not match user glob",
+			configure: func(p *oidcProvider) { p.allowedUsersGlob = []glob.Glob{glob.MustCompile("*@example.com")} },
+			userResp:  `{"sub":"1","email":"user@example.com","email_verified":false}`,
+			expect:    false,
+		},
+		{
+			name:      "missing claim does not match exact user",
+			configure: func(p *oidcProvider) { p.allowedUsers = []string{"user@example.com"} },
+			userResp:  `{"sub":"1","email":"user@example.com"}`,
+			expect:    false,
+		},
+		{
+			name:      "string claim",
+			configure: func(p *oidcProvider) { p.allowedUsers = []string{"user@example.com"} },
+			userResp:  `{"sub":"1","email":"user@example.com","email_verified":"true"}`,
+			expect:    true,
+		},
+		{
+			name: "opt out",
+			configure: func(p *oidcProvider) {
+				p.allowedUsers = []string{"user@example.com"}
+				p.allowUnverifiedEmail = true
+			},
+			userResp: `{"sub":"1","email":"user@example.com"}`,
+			expect:   true,
+		},
+		{
+			name: "unverified email does not match attribute glob",
+			configure: func(p *oidcProvider) {
+				p.allowedAttributesGlob = map[string][]glob.Glob{"/email": {glob.MustCompile("*@example.com")}}
+			},
+			userResp: `{"sub":"1","email":"user@example.com","email_verified":false}`,
+			expect:   false,
+		},
+		{
+			name: "other attributes still match",
+			configure: func(p *oidcProvider) {
+				p.allowedUsersGlob = []glob.Glob{glob.MustCompile("*@example.com")}
+				p.allowedAttributes = map[string][]string{"/groups": {"admin"}}
+			},
+			userResp: `{"sub":"1","email":"user@example.com","email_verified":false,"groups":["admin"]}`,
+			expect:   true,
+		},
+		{
+			name:      "no restrictions",
+			configure: func(p *oidcProvider) {},
+			userResp:  `{"sub":"1","email":"user@example.com","email_verified":false}`,
+			expect:    true,
+		},
+		{
+			name: "user id is not email",
+			configure: func(p *oidcProvider) {
+				p.userIDField = "/sub"
+				p.allowedUsers = []string{"1"}
+			},
+			userResp: `{"sub":"1","email":"user@example.com","email_verified":false}`,
+			expect:   true,
+		},
+	}
+	for _, tt := range tc {
+		t.Run(tt.name, func(t *testing.T) {
+			p, _, userinfo, tsConfig := setupOIDCTest(nil, "/email")
+			defer tsConfig.Close()
+			tt.configure(p.(*oidcProvider))
+			userinfo.GET("/userinfo", func(c *gin.Context) {
+				c.Data(http.StatusOK, "application/json", []byte(tt.userResp))
+			})
+			ok, _, _, err := p.Authorization(context.Background(), &oauth2.Token{AccessToken: "test"})
+			require.NoError(t, err)
+			require.Equal(t, tt.expect, ok)
+		})
+	}
 }
