@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.11.3](https://github.com/sigbit/mcp-auth-proxy/compare/v2.11.2...v2.11.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **oidc:** only match allowlists against a verified email claim ([#229](https://github.com/sigbit/mcp-auth-proxy/issues/229)) ([f8bf605](https://github.com/sigbit/mcp-auth-proxy/commit/f8bf605d32fd809f1515451225edd55a51b62f37))
+
 ## [2.11.2](https://github.com/sigbit/mcp-auth-proxy/compare/v2.11.1...v2.11.2) (2026-12-17)
 
 
