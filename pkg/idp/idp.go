@@ -139,8 +139,76 @@ func (a *IDPRouter) SetupRoutes(router gin.IRouter) {
 	router.GET(JWKSEndpoint, a.handleJWKS)
 }
 
+// singleValuedOAuthParameters are the OAuth and OpenID Connect request
+// parameters that carry a single value. RFC 6749 Section 3.1 says request
+// parameters must not be included more than once; "resource" (RFC 8707)
+// and "audience" may repeat, and parameters not listed here are left
+// alone.
+var singleValuedOAuthParameters = []string{
+	"acr_values",
+	"assertion",
+	"auth_req_id",
+	"claims",
+	"claims_locales",
+	"client_assertion",
+	"client_assertion_type",
+	"client_id",
+	"client_secret",
+	"code",
+	"code_challenge",
+	"code_challenge_method",
+	"code_verifier",
+	"device_code",
+	"display",
+	"grant_type",
+	"id_token_hint",
+	"login_hint",
+	"max_age",
+	"nonce",
+	"password",
+	"prompt",
+	"redirect_uri",
+	"refresh_token",
+	"registration",
+	"request",
+	"request_uri",
+	"response_mode",
+	"response_type",
+	"scope",
+	"state",
+	"token",
+	"token_type_hint",
+	"ui_locales",
+	"username",
+}
+
+func parseRequestForm(r *http.Request) error {
+	if err := r.ParseMultipartForm(1 << 20); err != nil && err != http.ErrNotMultipart {
+		return err
+	}
+	return nil
+}
+
+func validateSingleValuedOAuthParameters(form url.Values) error {
+	for _, name := range singleValuedOAuthParameters {
+		if len(form[name]) > 1 {
+			return fmt.Errorf("parameter %q must not be included more than once", name)
+		}
+	}
+	return nil
+}
+
 func (a *IDPRouter) handleAuth(c *gin.Context) {
 	ctx := c.Request.Context()
+
+	if err := parseRequestForm(c.Request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request", "error_description": "Unable to parse HTTP request."})
+		return
+	}
+	if err := validateSingleValuedOAuthParameters(c.Request.Form); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request", "error_description": err.Error()})
+		return
+	}
 
 	// RFC 6749 makes state RECOMMENDED, not REQUIRED, but fosite enforces
 	// minimum entropy (8 chars). Generate a server-side state for clients
@@ -156,6 +224,7 @@ func (a *IDPRouter) handleAuth(c *gin.Context) {
 		q := c.Request.URL.Query()
 		q.Set("state", state)
 		c.Request.URL.RawQuery = q.Encode()
+		c.Request.Form.Set("state", state)
 	}
 
 	ar, err := a.provider.NewAuthorizeRequest(ctx, c.Request)
@@ -366,6 +435,23 @@ func completedAuthorizationRedirect(session sessions.Session, arID string) (stri
 
 func (a *IDPRouter) handleToken(c *gin.Context) {
 	ctx := c.Request.Context()
+
+	if err := parseRequestForm(c.Request); err != nil {
+		a.provider.WriteAccessError(ctx, c.Writer, nil, fosite.ErrInvalidRequest.WithHint("Unable to parse HTTP body, make sure to send a properly formatted form request body."))
+		return
+	}
+	if err := validateSingleValuedOAuthParameters(c.Request.PostForm); err != nil {
+		a.provider.WriteAccessError(ctx, c.Writer, nil, fosite.ErrInvalidRequest.WithHint(err.Error()))
+		return
+	}
+	// The metadata advertises only client_secret_basic, client_secret_post
+	// and none, so assertion-based client authentication is not accepted.
+	for _, name := range []string{"client_assertion", "client_assertion_type"} {
+		if _, ok := c.Request.PostForm[name]; ok {
+			a.provider.WriteAccessError(ctx, c.Writer, nil, fosite.ErrInvalidRequest.WithHintf("Parameter %q is not supported.", name))
+			return
+		}
+	}
 
 	session, err := NewJWTSessionWithKey("", "", a.privKey, nil)
 	if err != nil {
