@@ -50,3 +50,11 @@ func restoreSession(req *fosite.Request, sessionData json.RawMessage, sess fosit
 func isRotatedBeyondGracePeriod(rotatedAt time.Time) bool {
 	return !rotatedAt.IsZero() && time.Since(rotatedAt) > RefreshTokenGracePeriod
 }
+
+// authorizeRequestTTL bounds how long a stored authorize request stays
+// usable. It matches the browser flow lifetime (auth.FlowMaxAge).
+const authorizeRequestTTL = 10 * time.Minute
+
+func authorizeRequestExpired(requestedAt time.Time) bool {
+	return time.Since(requestedAt) > authorizeRequestTTL
+}
