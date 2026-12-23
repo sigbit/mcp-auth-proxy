@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.11.5](https://github.com/sigbit/mcp-auth-proxy/compare/v2.11.4...v2.11.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **repository:** expire stored authorize requests ([#259](https://github.com/sigbit/mcp-auth-proxy/issues/259)) ([a45f2bb](https://github.com/sigbit/mcp-auth-proxy/commit/a45f2bb7c458f3801d74f7e94712a003f5ee65d6))
+
 ## [2.11.4](https://github.com/sigbit/mcp-auth-proxy/compare/v2.11.3...v2.11.4) (2026-12-23)
 
 
