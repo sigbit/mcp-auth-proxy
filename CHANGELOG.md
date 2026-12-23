@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.11.4](https://github.com/sigbit/mcp-auth-proxy/compare/v2.11.3...v2.11.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **idp:** validate OAuth request parameters ([#241](https://github.com/sigbit/mcp-auth-proxy/issues/241)) ([a2c8a7c](https://github.com/sigbit/mcp-auth-proxy/commit/a2c8a7c1df209c55d0976a8355fdd40f556103cf))
+
 ## [2.11.3](https://github.com/sigbit/mcp-auth-proxy/compare/v2.11.2...v2.11.3) (2026-12-18)
 
 
