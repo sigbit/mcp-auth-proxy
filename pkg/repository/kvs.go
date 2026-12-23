@@ -242,13 +242,50 @@ func (r *kvsRepository) DeletePKCERequestSession(ctx context.Context, signature 
 }
 
 func (r *kvsRepository) CreateAuthorizeRequest(ctx context.Context, fositeAR fosite.AuthorizeRequester) error {
+	if err := r.pruneExpiredAuthorizeRequests(); err != nil {
+		return err
+	}
 	return r.create(ctx, "authorize_request-"+fositeAR.GetID(), models.FromFositeAuthorizeRequest(fositeAR))
+}
+
+func (r *kvsRepository) pruneExpiredAuthorizeRequests() error {
+	return r.db.Update(func(tx *bbolt.Tx) error {
+		bucket := tx.Bucket([]byte(r.bucketName))
+		var expired [][]byte
+		if err := bucket.ForEach(func(k, v []byte) error {
+			if !bytes.HasPrefix(k, []byte("authorize_request-")) {
+				return nil
+			}
+			var ar models.AuthorizeRequest
+			if err := json.Unmarshal(v, &ar); err != nil {
+				return nil
+			}
+			if ar.Request != nil && authorizeRequestExpired(ar.Request.RequestedAt) {
+				expired = append(expired, k)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, k := range expired {
+			if err := bucket.Delete(k); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (r *kvsRepository) GetAuthorizeRequest(ctx context.Context, requestID string) (fosite.AuthorizeRequester, error) {
 	var ar models.AuthorizeRequest
 	if err := r.get(ctx, "authorize_request-"+requestID, &ar); err != nil {
 		return nil, err
+	}
+	if ar.Request != nil && authorizeRequestExpired(ar.Request.RequestedAt) {
+		if err := r.delete(ctx, "authorize_request-"+requestID); err != nil {
+			return nil, err
+		}
+		return nil, fosite.ErrNotFound
 	}
 	return ar.ToFositeAuthorizeRequest(), nil
 }

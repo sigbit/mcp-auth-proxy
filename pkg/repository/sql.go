@@ -58,10 +58,11 @@ type pkceRequestSession struct {
 }
 
 type authorizeRequestRecord struct {
-	RequestID string `gorm:"primaryKey;size:512"`
-	Request   []byte `gorm:"not null"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	RequestID   string `gorm:"primaryKey;size:512"`
+	Request     []byte `gorm:"not null"`
+	RequestedAt time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 func NewSQLRepository(driver string, dsn string) (Repository, error) {
@@ -361,14 +362,19 @@ func (r *sqlRepository) DeletePKCERequestSession(ctx context.Context, signature 
 }
 
 func (r *sqlRepository) CreateAuthorizeRequest(ctx context.Context, fositeAR fosite.AuthorizeRequester) error {
+	if err := r.db.WithContext(ctx).Delete(&authorizeRequestRecord{}, "requested_at IS NULL OR requested_at < ?", time.Now().Add(-authorizeRequestTTL)).Error; err != nil {
+		return fmt.Errorf("failed to delete expired authorize requests: %w", err)
+	}
+
 	data, err := marshalAuthorizeRequest(fositeAR)
 	if err != nil {
 		return err
 	}
 
 	record := authorizeRequestRecord{
-		RequestID: fositeAR.GetID(),
-		Request:   data,
+		RequestID:   fositeAR.GetID(),
+		Request:     data,
+		RequestedAt: fositeAR.GetRequestedAt(),
 	}
 
 	return r.db.WithContext(ctx).
@@ -383,6 +389,13 @@ func (r *sqlRepository) GetAuthorizeRequest(ctx context.Context, requestID strin
 			return nil, fosite.ErrNotFound
 		}
 		return nil, fmt.Errorf("failed to load authorize request: %w", err)
+	}
+
+	if authorizeRequestExpired(record.RequestedAt) {
+		if err := r.DeleteAuthorizeRequest(ctx, requestID); err != nil {
+			return nil, err
+		}
+		return nil, fosite.ErrNotFound
 	}
 
 	return unmarshalAuthorizeRequest(record.Request)
