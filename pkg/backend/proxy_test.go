@@ -224,3 +224,49 @@ func TestProxyBackendRunPreservesSchema(t *testing.T) {
 	require.True(t, ok, "properties.item should be an object")
 	require.Equal(t, "#/definitions/Item", item["$ref"], "$ref must still target #/definitions/Item over stdio")
 }
+
+func TestSetupProxyRelaysResourceTemplates(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	s := server.NewMCPServer("test", "1.0")
+	s.AddResourceTemplate(
+		mcp.NewResourceTemplate("test://items/{id}", "item"),
+		func(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+			return []mcp.ResourceContents{mcp.TextResourceContents{URI: request.Params.URI, Text: "content"}}, nil
+		},
+	)
+	upstream := httptest.NewServer(server.NewStreamableHTTPServer(s, server.WithEndpointPath("/mcp"), server.WithStateLess(true)))
+	defer upstream.Close()
+
+	tr, err := transport.NewStreamableHTTP(upstream.URL + "/mcp")
+	require.NoError(t, err)
+	c, handler, err := setupProxy(ctx, zap.NewNop(), tr)
+	require.NoError(t, err)
+	defer c.Close()
+
+	proxy := httptest.NewServer(handler)
+	defer proxy.Close()
+	proxyTr, err := transport.NewStreamableHTTP(proxy.URL + "/mcp")
+	require.NoError(t, err)
+	downstream := client.NewClient(proxyTr)
+	defer downstream.Close()
+	require.NoError(t, downstream.Start(ctx))
+	_, err = downstream.Initialize(ctx, mcp.InitializeRequest{})
+	require.NoError(t, err)
+
+	templates, err := downstream.ListResourceTemplates(ctx, mcp.ListResourceTemplatesRequest{})
+	require.NoError(t, err)
+	require.Len(t, templates.ResourceTemplates, 1)
+	require.Equal(t, "item", templates.ResourceTemplates[0].Name)
+
+	read := mcp.ReadResourceRequest{}
+	read.Params.URI = "test://items/42"
+	res, err := downstream.ReadResource(ctx, read)
+	require.NoError(t, err)
+	require.Len(t, res.Contents, 1)
+	text, ok := res.Contents[0].(mcp.TextResourceContents)
+	require.True(t, ok)
+	require.Equal(t, "test://items/42", text.URI)
+	require.Equal(t, "content", text.Text)
+}
