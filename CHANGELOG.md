@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.12.0](https://github.com/sigbit/mcp-auth-proxy/compare/v2.11.5...v2.12.0) (2026-12-24)
+
+
+### Features
+
+* add --log-client-ip flag to omit client IP from request logs ([#224](https://github.com/sigbit/mcp-auth-proxy/issues/224)) ([b862e65](https://github.com/sigbit/mcp-auth-proxy/commit/b862e656211c907483cf7d300413f7f136231fbf))
+
 ## [2.11.5](https://github.com/sigbit/mcp-auth-proxy/compare/v2.11.4...v2.11.5) (2026-12-23)
 
 
