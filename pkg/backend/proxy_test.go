@@ -60,6 +60,38 @@ func TestSetupProxy(t *testing.T) {
 	require.Equal(t, "1.0", init.ServerInfo.Version)
 }
 
+func TestSetupProxyRelaysInstructions(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	s := server.NewMCPServer("test", "1.0", server.WithInstructions("call ping first"))
+	testServer := httptest.NewServer(server.NewStreamableHTTPServer(
+		s,
+		server.WithEndpointPath("/mcp"),
+		server.WithStateLess(true),
+	))
+	defer testServer.Close()
+
+	tr, err := transport.NewStreamableHTTP(testServer.URL + "/mcp")
+	require.NoError(t, err, "failed to create HTTP transport")
+
+	c, handler, err := setupProxy(ctx, zap.NewNop(), tr)
+	require.NoError(t, err, "setupProxy should not return error")
+	defer c.Close()
+
+	proxyServer := httptest.NewServer(handler)
+	defer proxyServer.Close()
+
+	proxyClient, err := client.NewStreamableHttpClient(proxyServer.URL + "/mcp")
+	require.NoError(t, err, "failed to create proxy client")
+	defer proxyClient.Close()
+	require.NoError(t, proxyClient.Start(ctx), "proxy client should start")
+
+	init, err := proxyClient.Initialize(ctx, mcp.InitializeRequest{})
+	require.NoError(t, err, "client should initialize against the proxy")
+	require.Equal(t, "call ping first", init.Instructions)
+}
+
 // failFirstToolsList wraps a BidirectionalInterface and fails the first
 // tools/list request, delegating all other calls. The raw helper issues the
 // first tools/list; the typed fallback issues the second.
