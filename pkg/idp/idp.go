@@ -33,10 +33,12 @@ type IDPRouter struct {
 	externalURL        string
 	hasher             fosite.Hasher
 	provider           fosite.OAuth2Provider
+	config             *fosite.Config
 	signer             *jwt.DefaultSigner
 	authRouter         *auth.AuthRouter
 	consentTitle       string
 	consentDescription string
+	jwtBearerEnabled   bool
 }
 
 func NewIDPRouter(
@@ -74,6 +76,7 @@ func NewIDPRouter(
 		externalURL: externalURL,
 		hasher:      hasher,
 		provider:    provider,
+		config:      config,
 		signer:      signer,
 		authRouter:  authRouter,
 	}, nil
@@ -711,6 +714,9 @@ func (a *IDPRouter) handleOauthAuthorizationServer(c *gin.Context) {
 		GrantTypesSupported:               []string{"authorization_code", "refresh_token"},
 		TokenEndpointAuthMethodsSupported: []string{"client_secret_basic", "client_secret_post", "none"},
 		CodeChallengeMethodsSupported:     []string{"S256"},
+	}
+	if a.jwtBearerEnabled {
+		res.GrantTypesSupported = append(res.GrantTypesSupported, string(fosite.GrantTypeJWTBearer))
 	}
 	c.JSON(200, res)
 }

@@ -145,6 +145,39 @@ For Okta, you typically need to:
 2. Configure a groups claim in Okta Admin (Security → API → Authorization Servers → Claims)
    :::
 
+#### JWT Bearer Grant (machine clients)
+
+| Option                          | Environment Variable          | Default | Description                                                                                 |
+| ------------------------------- | ----------------------------- | ------- | ------------------------------------------------------------------------------------------- |
+| `--jwt-bearer-allowed-subjects` | `JWT_BEARER_ALLOWED_SUBJECTS` | -       | Comma-separated list of `issuer=subject` pairs that may exchange a signed JWT for a token   |
+
+Workloads such as Kubernetes pods or CI jobs can get an access token without a browser by presenting a JWT from a trusted issuer ([RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523)). The grant is disabled while the option is empty.
+
+Repeat the issuer to allow several subjects, and list several issuers to accept workloads from several clusters. Subjects must match exactly. In Kubernetes, the list can live in a ConfigMap loaded with `envFrom`:
+
+```yaml
+data:
+  JWT_BEARER_ALLOWED_SUBJECTS: |
+    https://oidc.cluster-a.example.com=system:serviceaccount:bots:agent,
+    https://oidc.cluster-b.example.com=system:serviceaccount:ci:runner
+```
+
+Project a service account token whose `audience` is the proxy's external URL into the pod, then exchange it:
+
+```bash
+curl https://mcp.example.com/.idp/token \
+  --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer \
+  --data-urlencode assertion@/var/run/secrets/mcp/token
+```
+
+- The JWT needs the `iss`, `sub`, `aud`, `iat` and `exp` claims. `aud` must contain `--external-url`, and `exp` may be at most 24 hours after `iat`.
+- Each issuer must use a distinct `https` URL and serve `/.well-known/openid-configuration` and its JWKS to the proxy without authentication.
+- The access token is valid for one hour, its `sub` is the workload's subject, and no refresh token is issued. Exchange a JWT again to renew it.
+- The `upstream_iss` claim holds the JWT's issuer, which tells apart equal subjects from different clusters. To send both to the backend, use `--header-mapping-base /` with `--header-mapping /sub:X-Subject,/upstream_iss:X-Issuer`.
+- A JWT can be exchanged more than once until it expires.
+- A malformed entry, such as one without `=` or a missing comma between lines, stops startup.
+- Changes to the list need a restart. Tokens already issued to a removed subject stay valid until they expire.
+
 ### Cryptographic Key Options
 
 - **`AUTH_HMAC_SECRET`** — Base64-encoded 32-byte secret for HMAC/cookie signing. Default: auto-generated.
