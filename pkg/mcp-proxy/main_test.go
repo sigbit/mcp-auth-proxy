@@ -26,10 +26,13 @@ func TestRun_NormalizesExternalURLTrailingSlash(t *testing.T) {
 		wantURL     string
 		wantErr     bool
 		errContains string
+		jwtIssuer   string
 	}{
 		{name: "no trailing slash", input: "https://example.com", wantURL: "https://example.com/"},
 		{name: "with trailing slash", input: "https://example.com/", wantURL: "https://example.com/"},
 		{name: "with path", input: "https://example.com/foo", wantErr: true, errContains: "must not have a path"},
+		{name: "with JWT bearer issuer", input: "https://example.com", wantURL: "https://example.com/", jwtIssuer: "https://oidc.example.com"},
+		{name: "with insecure JWT bearer issuer", input: "https://example.com", wantErr: true, errContains: "must use https", jwtIssuer: "http://oidc.example.com"},
 	}
 
 	for _, tt := range cases {
@@ -40,6 +43,10 @@ func TestRun_NormalizesExternalURLTrailingSlash(t *testing.T) {
 				return nil, errors.New("stop early")
 			}
 
+			var jwtSubjects map[string][]string
+			if tt.jwtIssuer != "" {
+				jwtSubjects = map[string][]string{tt.jwtIssuer: {"agent"}}
+			}
 			err := Run(
 				":0", ":0", false, "", "", false, "", "",
 				t.TempDir(), "local", "",
@@ -48,7 +55,7 @@ func TestRun_NormalizesExternalURLTrailingSlash(t *testing.T) {
 				"", "", "", "", nil, nil,
 				"", "", "", nil, "", "", nil, nil, nil, nil, "", false,
 				false, "", "", nil, nil, "", false,
-				[]string{"http://example.com"}, false, nil, "/userinfo", "", "", true,
+				[]string{"http://example.com"}, false, nil, "/userinfo", "", "", true, jwtSubjects,
 			)
 
 			if tt.wantErr {
@@ -124,6 +131,7 @@ func TestRun_PassesHTTPStreamingOnlyToProxyRouter(t *testing.T) {
 		"/userinfo",
 		"", "",
 		true,
+		nil,
 	)
 
 	require.Error(t, err)

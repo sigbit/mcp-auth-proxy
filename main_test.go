@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -456,6 +457,7 @@ func TestNewRootCommandConsentText(t *testing.T) {
 				consentTitle string,
 				consentDescription string,
 				logClientIP bool,
+				jwtBearerAllowedSubjects map[string][]string,
 			) error {
 				gotTitle = consentTitle
 				gotDescription = consentDescription
@@ -527,6 +529,7 @@ func TestNewRootCommand_HTTPStreamingOnlyFlag(t *testing.T) {
 		consentTitle string,
 		consentDescription string,
 		logClientIP bool,
+		jwtBearerAllowedSubjects map[string][]string,
 	) error {
 		streamingOnly = httpStreamingOnly
 		receivedTargets = proxyTarget
@@ -600,6 +603,7 @@ func TestNewRootCommand_HTTPStreamingOnlyFromEnv(t *testing.T) {
 		consentTitle string,
 		consentDescription string,
 		logClientIP bool,
+		jwtBearerAllowedSubjects map[string][]string,
 	) error {
 		streamingOnly = httpStreamingOnly
 		return nil
@@ -669,6 +673,7 @@ func TestNewRootCommand_ForwardAuthorizationFlag(t *testing.T) {
 		consentTitle string,
 		consentDescription string,
 		logClientIP bool,
+		jwtBearerAllowedSubjects map[string][]string,
 	) error {
 		forwardAuthorization = forwardAuthorizationHeader
 		return nil
@@ -738,6 +743,7 @@ func TestNewRootCommand_ForwardAuthorizationFromEnv(t *testing.T) {
 		consentTitle string,
 		consentDescription string,
 		logClientIP bool,
+		jwtBearerAllowedSubjects map[string][]string,
 	) error {
 		forwardAuthorization = forwardAuthorizationHeader
 		return nil
@@ -867,6 +873,7 @@ func TestNewRootCommand_LogClientIP(t *testing.T) {
 				consentTitle string,
 				consentDescription string,
 				logClientIP bool,
+				jwtBearerAllowedSubjects map[string][]string,
 			) error {
 				got = logClientIP
 				return nil
@@ -879,6 +886,94 @@ func TestNewRootCommand_LogClientIP(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Fatalf("logClientIP = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseAttributeMap_JWTBearerSubjects(t *testing.T) {
+	// One entry per line, as loaded from a Kubernetes ConfigMap.
+	got := parseAttributeMap("https://a.example=system:serviceaccount:bots:agent,\nhttps://a.example=system:serviceaccount:ci:runner,\nhttps://b.example=repo:org/app:ref:refs/heads/main\n")
+	want := map[string][]string{
+		"https://a.example": {"system:serviceaccount:bots:agent", "system:serviceaccount:ci:runner"},
+		"https://b.example": {"repo:org/app:ref:refs/heads/main"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+
+	cmd := newRootCommand(nil)
+	if err := cmd.ParseFlags([]string{"--jwt-bearer-allowed-subjects", "https://a.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.PreRunE(cmd, nil); err == nil {
+		t.Fatal("expected an error for a value without issuer=subject pairs")
+	}
+}
+
+func TestNewRootCommand_JWTBearerAllowedSubjects(t *testing.T) {
+	const value = "https://oidc.cluster-a/id/1=system:serviceaccount:bots:agent,\n" +
+		"https://oidc.cluster-a/id/1=system:serviceaccount:ci:runner,\n" +
+		"https://oidc.cluster-b/id/2=system:serviceaccount:bots:agent\n"
+	want := map[string][]string{
+		"https://oidc.cluster-a/id/1": {"system:serviceaccount:bots:agent", "system:serviceaccount:ci:runner"},
+		"https://oidc.cluster-b/id/2": {"system:serviceaccount:bots:agent"},
+	}
+
+	// The subjects are the runner's last parameter.
+	var got map[string][]string
+	runnerType := reflect.TypeOf(proxyRunnerFunc(nil))
+	runner := reflect.MakeFunc(runnerType, func(args []reflect.Value) []reflect.Value {
+		got = args[len(args)-1].Interface().(map[string][]string)
+		return []reflect.Value{reflect.Zero(runnerType.Out(0))}
+	}).Interface().(proxyRunnerFunc)
+
+	for _, source := range []string{"env", "flag"} {
+		t.Run(source, func(t *testing.T) {
+			got = nil
+			args := []string{"http://backend"}
+			if source == "env" {
+				t.Setenv("JWT_BEARER_ALLOWED_SUBJECTS", value)
+			} else {
+				t.Setenv("JWT_BEARER_ALLOWED_SUBJECTS", "")
+				args = append([]string{"--jwt-bearer-allowed-subjects", value}, args...)
+			}
+			cmd := newRootCommand(runner)
+			cmd.SetArgs(args)
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestNewRootCommand_JWTBearerAllowedSubjectsMalformed(t *testing.T) {
+	const valid = "https://oidc.cluster-a=agent"
+	for name, tc := range map[string]struct{ value, wantInError string }{
+		"no equals sign":        {valid + ",https://oidc.cluster-b", `"https://oidc.cluster-b"`},
+		"no subject":            {valid + ",https://oidc.cluster-b=", `"https://oidc.cluster-b="`},
+		"no issuer":             {"=runner," + valid, `"=runner"`},
+		"missing comma":         {valid + "\nhttps://oidc.cluster-b=runner", "cluster-b"},
+		"only commas":           {",,", "expected issuer=subject pairs"},
+		"trailing comma is ok":  {valid + ",\n", ""},
+		"whitespace only is ok": {" \n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// PreRunE does the validation, so the proxy is never started.
+			t.Setenv("JWT_BEARER_ALLOWED_SUBJECTS", tc.value)
+			cmd := newRootCommand(nil)
+			err := cmd.PreRunE(cmd, nil)
+			if tc.wantInError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantInError) {
+				t.Fatalf("got error %v, want one containing %s", err, tc.wantInError)
 			}
 		})
 	}

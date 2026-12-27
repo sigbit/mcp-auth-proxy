@@ -85,6 +85,7 @@ func Run(
 	consentTitle string,
 	consentDescription string,
 	logClientIP bool,
+	jwtBearerAllowedSubjects map[string][]string,
 ) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -311,6 +312,11 @@ func Run(
 		return fmt.Errorf("failed to create IDP router: %w", err)
 	}
 	idpRouter.SetConsentPageText(consentTitle, consentDescription)
+	if len(jwtBearerAllowedSubjects) > 0 {
+		if err := idpRouter.EnableJWTBearer(jwtBearerAllowedSubjects); err != nil {
+			return fmt.Errorf("failed to enable JWT bearer grant: %w", err)
+		}
+	}
 	proxyRouter, err := newProxyRouter(externalURL, beHandler, &privKey.PublicKey, proxyHeadersMap, httpStreamingOnly, forwardAuthorizationHeader, headerMapping, headerMappingBase)
 	if err != nil {
 		return fmt.Errorf("failed to create proxy router: %w", err)

@@ -175,6 +175,7 @@ type proxyRunnerFunc func(
 	consentTitle string,
 	consentDescription string,
 	logClientIP bool,
+	jwtBearerAllowedSubjects map[string][]string,
 ) error
 
 func main() {
@@ -231,6 +232,7 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 	var consentDescription string
 	var httpStreamingOnly bool
 	var logClientIP bool
+	var jwtBearerAllowedSubjects string
 	var trustedProxies string
 
 	rootCmd := &cobra.Command{
@@ -239,6 +241,15 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 			duration, err := time.ParseDuration(refreshTokenGracePeriod)
 			if err != nil || duration < 0 {
 				return fmt.Errorf("invalid refresh-token-grace-period %q: expected a non-negative duration such as 60s or 2m", refreshTokenGracePeriod)
+			}
+			if strings.TrimSpace(jwtBearerAllowedSubjects) != "" && len(parseAttributeMap(jwtBearerAllowedSubjects)) == 0 {
+				return fmt.Errorf("invalid jwt-bearer-allowed-subjects %q: expected issuer=subject pairs", jwtBearerAllowedSubjects)
+			}
+			for _, entry := range splitWithEscapes(jwtBearerAllowedSubjects, ",") {
+				// A line break inside an entry means the comma between two entries is missing.
+				if entry != "" && (len(parseAttributeMap(entry)) == 0 || strings.Contains(entry, "\n")) {
+					return fmt.Errorf("invalid jwt-bearer-allowed-subjects entry %q: expected comma-separated issuer=subject pairs", entry)
+				}
 			}
 			repository.RefreshTokenGracePeriod = duration
 			return nil
@@ -317,6 +328,7 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 				consentTitle,
 				consentDescription,
 				logClientIP,
+				parseAttributeMap(jwtBearerAllowedSubjects),
 			); err != nil {
 				panic(err)
 			}
@@ -364,6 +376,9 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 	rootCmd.Flags().StringVar(&oidcAllowedAttributesGlob, "oidc-allowed-attributes-glob", getEnvWithDefault("OIDC_ALLOWED_ATTRIBUTES_GLOB", ""), "Comma-separated list of attribute key=pattern pairs for glob matching (e.g., /groups=*-admins,/email=*@example.com). Keys are JSON pointers.")
 	rootCmd.Flags().StringVar(&oidcPrompt, "oidc-prompt", getEnvWithDefault("OIDC_PROMPT", ""), "Value to send as the OIDC `prompt` parameter on /authorize (e.g. `login` to force re-authentication, `consent` to force consent, `select_account`, `none`). Empty disables.")
 	rootCmd.Flags().BoolVar(&oidcAllowUnverifiedEmail, "oidc-allow-unverified-email", getEnvBoolWithDefault("OIDC_ALLOW_UNVERIFIED_EMAIL", false), "Match OIDC allowlists against the email claim even when userinfo does not report email_verified=true. For providers that do not send the claim.")
+
+	// JWT bearer grant (RFC 7523)
+	rootCmd.Flags().StringVar(&jwtBearerAllowedSubjects, "jwt-bearer-allowed-subjects", getEnvWithDefault("JWT_BEARER_ALLOWED_SUBJECTS", ""), "Comma-separated list of issuer=subject pairs that may exchange a signed JWT for an access token (e.g., https://oidc.example.com=system:serviceaccount:bots:agent). Empty disables the grant.")
 
 	// Password authentication
 	rootCmd.Flags().BoolVar(&noProviderAutoSelect, "no-provider-auto-select", getEnvBoolWithDefault("NO_PROVIDER_AUTO_SELECT", false), "Disable auto-redirect when only one OAuth/OIDC provider is configured and no password is set")
