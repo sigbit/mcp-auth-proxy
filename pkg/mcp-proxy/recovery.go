@@ -2,6 +2,7 @@ package mcpproxy
 
 import (
 	"net"
+	"net/http"
 	"net/http/httputil"
 	"os"
 	"runtime/debug"
@@ -37,6 +38,17 @@ func recoveryWithZap(logger *zap.Logger, dumpRequest bool, recovery gin.Recovery
 		defer func() {
 			err := recover()
 			if err == nil {
+				return
+			}
+
+			// httputil.ReverseProxy panics with http.ErrAbortHandler when the client
+			// or the backend closes a stream midway. That is an ordinary event.
+			if err == http.ErrAbortHandler {
+				logger.Info("stream closed before completion by client or backend",
+					zap.String("method", c.Request.Method),
+					zap.String("path", c.Request.URL.Path),
+				)
+				recovery(c, err)
 				return
 			}
 
