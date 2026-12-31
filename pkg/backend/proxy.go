@@ -146,14 +146,25 @@ func setupProxy(ctx context.Context, logger *zap.Logger, tr transport.Bidirectio
 			c.Close()
 			return nil, nil, fmt.Errorf("failed to list resources: %w", err)
 		}
+		readResource := func(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+			res, err := c.ReadResource(ctx, request)
+			if err != nil {
+				return nil, err
+			}
+			return res.Contents, nil
+		}
 		for _, resource := range resources.Resources {
-			s.AddResource(resource, func(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-				res, err := c.ReadResource(ctx, request)
-				if err != nil {
-					return nil, err
-				}
-				return res.Contents, nil
-			})
+			s.AddResource(resource, readResource)
+		}
+		// Not every server with resources implements templates, so a failure
+		// here must not stop the proxy.
+		templates, err := c.ListResourceTemplates(ctx, mcp.ListResourceTemplatesRequest{})
+		if err != nil {
+			logger.Warn("failed to list resource templates", zap.Error(err))
+		} else {
+			for _, template := range templates.ResourceTemplates {
+				s.AddResourceTemplate(template, readResource)
+			}
 		}
 	}
 	ss := server.NewStreamableHTTPServer(
