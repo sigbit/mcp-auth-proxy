@@ -114,7 +114,7 @@ func setupProxy(ctx context.Context, logger *zap.Logger, tr transport.Bidirectio
 		c.Close()
 		return nil, nil, fmt.Errorf("failed to initialize MCP client: %w", err)
 	}
-	s := server.NewMCPServer(init.ServerInfo.Name, init.ServerInfo.Version)
+	s := server.NewMCPServer(init.ServerInfo.Name, init.ServerInfo.Version, server.WithInstructions(init.Instructions))
 	if init.Capabilities.Tools != nil {
 		tools, err := listToolsPreservingSchema(ctx, tr)
 		if err != nil {
