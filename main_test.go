@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -852,6 +854,7 @@ func TestNewRootCommand_LogClientIP(t *testing.T) {
 				oidcAllowedAttributes map[string][]string,
 				oidcAllowedAttributesGlob map[string][]string,
 				oidcPrompt string,
+				oidcAllowUnverifiedEmail bool,
 				noProviderAutoSelect bool,
 				password string,
 				passwordHash string,
@@ -880,5 +883,49 @@ func TestNewRootCommand_LogClientIP(t *testing.T) {
 				t.Fatalf("logClientIP = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestHelpDoesNotShowConfiguredSecrets(t *testing.T) {
+	secrets := map[string]string{
+		"GOOGLE_CLIENT_SECRET": "dummy-google-secret",
+		"GITHUB_CLIENT_SECRET": "dummy-github-secret",
+		"OIDC_CLIENT_SECRET":   "dummy-oidc-secret",
+		"PASSWORD":             "dummy-password",
+		"PASSWORD_HASH":        "dummy-password-hash",
+		"PROXY_BEARER_TOKEN":   "dummy-proxy-bearer-token",
+		"PROXY_HEADERS":        "X-Dummy: dummy-proxy-header",
+	}
+	for name, value := range secrets {
+		t.Setenv(name, value)
+	}
+
+	cmd := newRootCommand(nil)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--help"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("expected help to succeed, got error: %v", err)
+	}
+
+	for _, value := range secrets {
+		if strings.Contains(out.String(), value) {
+			t.Errorf("help output contains configured value %q", value)
+		}
+	}
+
+	flags := map[string]string{
+		"google-client-secret": "dummy-google-secret",
+		"github-client-secret": "dummy-github-secret",
+		"oidc-client-secret":   "dummy-oidc-secret",
+		"password":             "dummy-password",
+		"password-hash":        "dummy-password-hash",
+		"proxy-bearer-token":   "dummy-proxy-bearer-token",
+		"proxy-headers":        "X-Dummy: dummy-proxy-header",
+	}
+	for name, value := range flags {
+		if got := cmd.Flags().Lookup(name).Value.String(); got != value {
+			t.Errorf("flag %s: expected configured value %q, got %q", name, value, got)
+		}
 	}
 }
