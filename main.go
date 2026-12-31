@@ -384,5 +384,17 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 	rootCmd.Flags().StringVar(&consentTitle, "consent-title", getEnvWithDefault("CONSENT_TITLE", ""), "Optional title shown on the OAuth consent page")
 	rootCmd.Flags().StringVar(&consentDescription, "consent-description", getEnvWithDefault("CONSENT_DESCRIPTION", ""), "Optional explanation shown on the OAuth consent page")
 
+	for _, name := range []string{
+		"google-client-secret",
+		"github-client-secret",
+		"oidc-client-secret",
+		"password",
+		"password-hash",
+		"proxy-bearer-token",
+		"proxy-headers",
+	} {
+		rootCmd.Flags().Lookup(name).DefValue = ""
+	}
+
 	return rootCmd
 }
