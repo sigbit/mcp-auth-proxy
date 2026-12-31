@@ -854,6 +854,7 @@ func TestNewRootCommand_LogClientIP(t *testing.T) {
 				oidcAllowedAttributes map[string][]string,
 				oidcAllowedAttributesGlob map[string][]string,
 				oidcPrompt string,
+				oidcAllowUnverifiedEmail bool,
 				noProviderAutoSelect bool,
 				password string,
 				passwordHash string,
