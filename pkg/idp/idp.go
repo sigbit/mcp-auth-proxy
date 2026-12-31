@@ -275,7 +275,11 @@ func (a *IDPRouter) handleAuthorizationReturnForm(c *gin.Context) {
 	// registered dynamically, so the redirect target is essential
 	// information for the user to verify the request.
 	var b strings.Builder
-	b.WriteString("<!doctype html><html><body>")
+	b.WriteString(`<!doctype html><html><head><meta charset="utf-8">` +
+		`<meta name="viewport" content="width=device-width, initial-scale=1">` +
+		`<title>Authorize</title>` +
+		`<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:0 auto;padding:1.5rem;overflow-wrap:anywhere}` +
+		`button{font:inherit;width:100%;padding:.75rem}</style></head><body>`)
 	if a.consentTitle != "" {
 		fmt.Fprintf(&b, "<h1>%s</h1>", html.EscapeString(a.consentTitle))
 	}
