@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gobwas/glob"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 )
@@ -616,6 +617,144 @@ func TestOIDCEmailVerified(t *testing.T) {
 			ok, _, _, err := p.Authorization(context.Background(), &oauth2.Token{AccessToken: "test"})
 			require.NoError(t, err)
 			require.Equal(t, tt.expect, ok)
+		})
+	}
+}
+
+func makeTestIDToken(t *testing.T, claims jwt.MapClaims) string {
+	t.Helper()
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := tok.SignedString([]byte("idp-signing-key"))
+	require.NoError(t, err)
+	return signed
+}
+
+func TestOIDCGroupsFromIDToken(t *testing.T) {
+	tc := []struct {
+		name              string
+		userResp          string
+		idToken           string
+		allowedAttributes map[string][]string
+		allowedAttrGlobs  map[string][]glob.Glob
+		expectAuthorized  bool
+		expectHasGroups   bool
+		expectGroups      any
+	}{
+		{
+			name:              "groups fetched from id_token when missing from userinfo",
+			userResp:          `{"sub":"user1"}`,
+			idToken:           makeTestIDToken(t, jwt.MapClaims{"sub": "user1", "groups": []string{"users", "admin"}}),
+			allowedAttributes: map[string][]string{"/groups": {"admin"}},
+			expectAuthorized:  true,
+			expectHasGroups:   true,
+			expectGroups:      []any{"users", "admin"},
+		},
+		{
+			name:             "groups from id_token match attribute glob",
+			userResp:         `{"sub":"user1"}`,
+			idToken:          makeTestIDToken(t, jwt.MapClaims{"sub": "user1", "groups": []string{"users", "platform-admins"}}),
+			allowedAttrGlobs: map[string][]glob.Glob{"/groups": {glob.MustCompile("*-admins")}},
+			expectAuthorized: true,
+			expectHasGroups:  true,
+			expectGroups:     []any{"users", "platform-admins"},
+		},
+		{
+			name:              "groups from id_token denied when not matching",
+			userResp:          `{"sub":"user1"}`,
+			idToken:           makeTestIDToken(t, jwt.MapClaims{"sub": "user1", "groups": []string{"users"}}),
+			allowedAttributes: map[string][]string{"/groups": {"admin"}},
+			expectAuthorized:  false,
+			expectHasGroups:   true,
+			expectGroups:      []any{"users"},
+		},
+		{
+			name:              "userinfo groups take precedence over id_token",
+			userResp:          `{"sub":"user1","groups":["users"]}`,
+			idToken:           makeTestIDToken(t, jwt.MapClaims{"sub": "user1", "groups": []string{"admin"}}),
+			allowedAttributes: map[string][]string{"/groups": {"admin"}},
+			expectAuthorized:  false,
+			expectHasGroups:   true,
+			expectGroups:      []any{"users"},
+		},
+		{
+			name:              "empty userinfo groups slice takes precedence over id_token",
+			userResp:          `{"sub":"user1","groups":[]}`,
+			idToken:           makeTestIDToken(t, jwt.MapClaims{"sub": "user1", "groups": []string{"admin"}}),
+			allowedAttributes: map[string][]string{"/groups": {"admin"}},
+			expectAuthorized:  false,
+			expectHasGroups:   true,
+			expectGroups:      []any{},
+		},
+		{
+			name:              "null userinfo groups falls back to id_token",
+			userResp:          `{"sub":"user1","groups":null}`,
+			idToken:           makeTestIDToken(t, jwt.MapClaims{"sub": "user1", "groups": []string{"admin"}}),
+			allowedAttributes: map[string][]string{"/groups": {"admin"}},
+			expectAuthorized:  true,
+			expectHasGroups:   true,
+			expectGroups:      []any{"admin"},
+		},
+		{
+			name:             "groups populated in userInfo even with no restrictions",
+			userResp:         `{"sub":"user1"}`,
+			idToken:          makeTestIDToken(t, jwt.MapClaims{"sub": "user1", "groups": []string{"dev"}}),
+			expectAuthorized: true,
+			expectHasGroups:  true,
+			expectGroups:     []any{"dev"},
+		},
+		{
+			name:              "id_token without groups leaves groups absent",
+			userResp:          `{"sub":"user1"}`,
+			idToken:           makeTestIDToken(t, jwt.MapClaims{"sub": "user1"}),
+			allowedAttributes: map[string][]string{"/groups": {"admin"}},
+			expectAuthorized:  false,
+			expectHasGroups:   false,
+		},
+		{
+			name:              "malformed id_token ignored and fails closed",
+			userResp:          `{"sub":"user1"}`,
+			idToken:           "not-a-valid-jwt",
+			allowedAttributes: map[string][]string{"/groups": {"admin"}},
+			expectAuthorized:  false,
+			expectHasGroups:   false,
+		},
+		{
+			name:              "missing id_token leaves groups absent",
+			userResp:          `{"sub":"user1"}`,
+			allowedAttributes: map[string][]string{"/groups": {"admin"}},
+			expectAuthorized:  false,
+			expectHasGroups:   false,
+		},
+	}
+
+	for _, tt := range tc {
+		t.Run(tt.name, func(t *testing.T) {
+			p, _, userinfo, tsConfig := setupOIDCTest(nil, "/sub")
+			defer tsConfig.Close()
+
+			op := p.(*oidcProvider)
+			op.allowedAttributes = tt.allowedAttributes
+			op.allowedAttributesGlob = tt.allowedAttrGlobs
+
+			userinfo.GET("/userinfo", func(c *gin.Context) {
+				c.Data(http.StatusOK, "application/json", []byte(tt.userResp))
+			})
+
+			tok := &oauth2.Token{AccessToken: "test-access-token"}
+			if tt.idToken != "" {
+				tok = tok.WithExtra(map[string]any{"id_token": tt.idToken})
+			}
+
+			ok, userID, userInfo, err := p.Authorization(context.Background(), tok)
+			require.NoError(t, err)
+			require.Equal(t, "user1", userID)
+			require.Equal(t, tt.expectAuthorized, ok)
+
+			groups, exists := userInfo["groups"]
+			require.Equal(t, tt.expectHasGroups, exists)
+			if tt.expectHasGroups {
+				require.Equal(t, tt.expectGroups, groups)
+			}
 		})
 	}
 }
