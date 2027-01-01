@@ -127,7 +127,7 @@ Configure OAuth providers to enable secure authentication for your MCP server.
 
 #### Attribute-based authorization:
 
-Authorize users based on attributes like group memberships or roles from the userinfo endpoint:
+Authorize users based on attributes like group memberships or roles from the userinfo endpoint (if `groups` is absent or `null` in the userinfo response, it is automatically read from the `id_token` JWT):
 
 ```bash
 ./mcp-auth-proxy \

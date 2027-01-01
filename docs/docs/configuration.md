@@ -114,6 +114,8 @@ You can also authorize users based on attributes from the userinfo endpoint (e.g
 
 Attribute keys use [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901) syntax to reference fields in the userinfo response. Both string and array attribute values are supported.
 
+If the `groups` claim is absent or `null` in the userinfo response, it is automatically read from the `id_token` JWT instead (any non-nil `groups` value from userinfo, including `[]`, takes precedence). Because it is merged into the stored userinfo map, it is also available to session `user_info` and `--header-mapping` (with the default `--header-mapping-base /userinfo`).
+
 **Examples:**
 
 ```bash

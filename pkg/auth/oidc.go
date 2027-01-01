@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gobwas/glob"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/mattn/go-jsonpointer"
 	"golang.org/x/oauth2"
 )
@@ -184,6 +185,11 @@ func (p *oidcProvider) Authorization(ctx context.Context, token *oauth2.Token) (
 	if !ok {
 		return false, "", nil, errors.New("userinfo response is not a JSON object")
 	}
+	if userInfoMap["groups"] == nil {
+		if groups, ok := groupsFromIDToken(token); ok {
+			userInfoMap["groups"] = groups
+		}
+	}
 	v, err := jsonpointer.Get(obj, p.userIDField)
 	if err != nil {
 		return false, "", nil, err
@@ -292,4 +298,23 @@ func emailVerified(userInfo map[string]any) bool {
 		return v == "true"
 	}
 	return false
+}
+
+// groupsFromIDToken extracts the "groups" claim from the OAuth2 token's
+// id_token JWT. Signature verification is intentionally skipped because the
+// id_token was retrieved directly from the IdP's token endpoint over TLS.
+func groupsFromIDToken(token *oauth2.Token) (any, bool) {
+	rawIDToken, ok := token.Extra("id_token").(string)
+	if !ok || rawIDToken == "" {
+		return nil, false
+	}
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(rawIDToken, claims); err != nil {
+		return nil, false
+	}
+	groups, ok := claims["groups"]
+	if !ok || groups == nil {
+		return nil, false
+	}
+	return groups, true
 }
