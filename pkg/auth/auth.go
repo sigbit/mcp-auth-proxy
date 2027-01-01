@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 
@@ -108,6 +109,11 @@ func (a *AuthRouter) SetupRoutes(router gin.IRouter) {
 				return
 			}
 			a.flows.Delete(c, oauthFlowPrefix, state)
+			if oauthErr := c.Query("error"); oauthErr != "" {
+				desc := c.Query("error_description")
+				a.renderError(c, http.StatusBadRequest, publicAuthErrorMessage, fmt.Errorf("OAuth provider error %q: %s", oauthErr, desc))
+				return
+			}
 			token, err := provider.Exchange(c, state)
 			if err != nil {
 				a.renderError(c, http.StatusBadRequest, publicAuthErrorMessage, err)

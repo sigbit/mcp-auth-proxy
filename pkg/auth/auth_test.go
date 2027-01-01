@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/oauth2"
 )
 
@@ -637,5 +638,56 @@ func TestCallbackErrorResponse_DoesNotLeakInternals(t *testing.T) {
 		require.Contains(t, bodyStr, publicAuthErrorMessage, "response should render the generic public error message")
 		require.False(t, strings.Contains(bodyStr, "OAuth state is missing"), "response must not leak internal error text")
 		require.False(t, strings.Contains(bodyStr, "MCP Auth Proxy"), "response must not fingerprint the application in the page title")
+	})
+
+	t.Run("OAuth provider error returns 400, logs details, and skips exchange", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		mockProvider := NewMockProvider(ctrl)
+		mockProvider.EXPECT().Name().Return("test").AnyTimes()
+		mockProvider.EXPECT().AuthURL().Return("/.auth/test").AnyTimes()
+		mockProvider.EXPECT().RedirectURL().Return("/.auth/test/callback").AnyTimes()
+
+		var state string
+		mockProvider.EXPECT().AuthCodeURL(gomock.Any()).DoAndReturn(func(s string) (string, error) {
+			state = s
+			return "https://example.com/oauth", nil
+		})
+
+		core, recorded := observer.New(zap.WarnLevel)
+		logger := zap.New(core)
+		authRouter, err := NewAuthRouter(logger, nil, false, nil, NewFlowCookies([]byte("test-secret"), false), mockProvider)
+		require.NoError(t, err)
+
+		router := setupTestRouter(authRouter)
+		server := httptest.NewServer(router)
+		defer server.Close()
+		client := setupClient()
+
+		// Start auth flow to set oauth state cookie.
+		resp, err := client.Get(server.URL + "/.auth/test")
+		require.NoError(t, err)
+		resp.Body.Close()
+
+		callbackURL := server.URL + "/.auth/test/callback?state=" + url.QueryEscape(state) +
+			"&error=access_denied&error_description=" + url.QueryEscape("user denied access")
+		resp, err = client.Get(callbackURL)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		bodyStr := string(body)
+		require.Contains(t, bodyStr, publicAuthErrorMessage)
+		require.NotContains(t, bodyStr, "access_denied")
+		require.NotContains(t, bodyStr, "user denied access")
+
+		logs := recorded.All()
+		require.Len(t, logs, 1)
+		require.Contains(t, logs[0].ContextMap()["error"], "access_denied")
+		require.Contains(t, logs[0].ContextMap()["error"], "user denied access")
 	})
 }
